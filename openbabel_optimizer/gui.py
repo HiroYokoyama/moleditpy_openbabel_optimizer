@@ -166,6 +166,24 @@ class OptimizationDialog(QDialog):
             self.thread.wait()
 
 
+def _free_ion_note(molecule: Any, method: str) -> str:
+    """GAFF and Ghemical treat an atom without bonds as an uncharged hydrogen."""
+    if method not in ("GAFF", "Ghemical"):
+        return ""
+    ions = {
+        atom.GetSymbol()
+        for atom in molecule.GetAtoms()
+        if atom.GetDegree() == 0 and atom.GetAtomicNum() > 1
+    }
+    if not ions:
+        return ""
+    return (
+        f"{method} has no parameters for free ions or atoms "
+        f"({', '.join(sorted(ions))}). Their positions are only rough. "
+        "Use MMFF94 or UFF if they matter."
+    )
+
+
 def optimize_molecule(parent: QWidget | None, molecule: Any, method: str) -> bool:
     """Update the host molecule only after an entire successful optimization."""
     from rdkit import Chem
@@ -197,4 +215,7 @@ def optimize_molecule(parent: QWidget | None, molecule: Any, method: str) -> boo
     conformer = molecule.GetConformer()
     for index, point in enumerate(dialog.coordinates):
         conformer.SetAtomPosition(index, point)
+    note = _free_ion_note(molecule, method)
+    if note:
+        QMessageBox.information(parent, "Open Babel Optimizer", note)
     return True

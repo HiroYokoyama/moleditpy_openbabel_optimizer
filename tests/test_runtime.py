@@ -268,7 +268,7 @@ def run_engine(executable, smiles, method):
         ("CS(=O)(=O)Nc1ccccc1", "Ghemical", "S-N"),
         ("c1ccsc1", "Ghemical", "S-C"),
         ("OB(O)c1ccccc1", "GAFF", "B, C-B, O-B"),
-        ("[Zn+2].CC(=O)[O-]", "GAFF", "Zn"),
+        ("C[Zn]C", "GAFF", "Zn-C"),
     ],
 )
 def test_missing_parameters_are_refused(any_engine_python, smiles, method, named):
@@ -291,6 +291,10 @@ def test_missing_parameters_are_refused(any_engine_python, smiles, method, named
         ("C[Si](C)(C)C", "MMFF94"),
         # GAFF lacks the aldehyde C-H here, but the stand-in length is right.
         ("C=CC=O", "GAFF"),
+        # A free ion has no bond that could collapse.
+        ("[Na+].CC(=O)[O-]", "GAFF"),
+        ("[Cl-].CC[NH3+]", "GAFF"),
+        ("[Cl-].CC[NH3+]", "Ghemical"),
     ],
 )
 def test_usable_parameters_are_accepted(any_engine_python, smiles, method):

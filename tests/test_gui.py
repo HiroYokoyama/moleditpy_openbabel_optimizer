@@ -61,3 +61,34 @@ def test_host_molecule_changes_only_on_success(qtbot, monkeypatch, success):
         assert molecule.GetConformer().GetPositions().tolist() == target
     else:
         assert (molecule.GetConformer().GetPositions() == original).all()
+
+
+@pytest.mark.parametrize(
+    "smiles, method, named",
+    [
+        ("[Na+].[Cl-].CC", "GAFF", "(Cl, Na)"),
+        ("[Cl-].C[NH3+]", "Ghemical", "(Cl)"),
+        ("[Cl-].C[NH3+]", "MMFF94", None),
+        ("CC", "GAFF", None),
+    ],
+)
+def test_rough_ion_positions_are_mentioned(qtbot, monkeypatch, smiles, method, named):
+    molecule = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    assert AllChem.EmbedMolecule(molecule, randomSeed=4) == 0
+    target = molecule.GetConformer().GetPositions().tolist()
+    notes = []
+    monkeypatch.setattr(gui, "optimize", lambda **_: target)
+    monkeypatch.setattr(
+        gui.QMessageBox, "information", lambda *args: notes.append(args[-1])
+    )
+
+    class Settings:
+        @staticmethod
+        def value(_name, default):
+            return default
+
+    monkeypatch.setattr(gui, "_settings", Settings)
+    assert gui.optimize_molecule(None, molecule, method) is True
+    assert len(notes) == (named is not None)
+    if named:
+        assert named in notes[0]

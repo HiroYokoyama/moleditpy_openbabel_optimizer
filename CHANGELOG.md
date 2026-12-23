@@ -7,8 +7,9 @@
   collapsed without a message: Si-C, B-O, Se-C and metal bonds with both
   methods, some C-N bonds of heteroaromatic rings (imidazole) with GAFF, and
   sulfonamides, nitro compounds, thiophene, furan and uracil with Ghemical.
-  GAFF also stretched water to 1.10 A and treated free metal ions as hydrogen.
-  Repeat such structures with UFF or MMFF94.
+  GAFF also stretched water to 1.10 A. Repeat such structures with UFF or MMFF94.
+- Say after a GAFF or Ghemical run that the positions of free ions (Na+, Cl-) are
+  only rough: both methods treat them as uncharged hydrogen atoms.
 - Fix every run failing with "No module named 'openbabel'" when MoleditPy, or the
   selected Python, is in a virtual environment on Linux or macOS.
 

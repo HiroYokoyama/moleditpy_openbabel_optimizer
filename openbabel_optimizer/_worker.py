@@ -82,7 +82,9 @@ def _missing_parameters(ob: Any, forcefield: Any, molecule: Any, log: str) -> li
         if numbers != [6, 1]:
             missing.add("-".join(ob.GetSymbol(number) for number in numbers))
     for atom in ob.OBMolAtomIter(molecule):
-        if atom_type(atom) in atom_types:
+        # A free ion has no bond that could collapse. The editor tells the user
+        # that its position is rough.
+        if atom.GetExplicitDegree() and atom_type(atom) in atom_types:
             missing.add(ob.GetSymbol(atom.GetAtomicNum()))
     return sorted(missing)
 
