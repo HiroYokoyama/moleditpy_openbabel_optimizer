@@ -26,10 +26,15 @@ def python_executable(configured: str = "") -> str:
                 "Install Open Babel there with: python -m pip install 'openbabel>=3.2.1,<3.3'"
             )
         chosen = sys.executable
-    executable = Path(chosen).expanduser().resolve()
+    # Do not follow links: in a venv on Linux and macOS, python is a link to the
+    # system Python, which does not see the packages of the venv.
+    executable = Path(chosen).expanduser().absolute()
     if not executable.is_file():
         raise ValueError(f"Python executable does not exist: {executable}")
-    if getattr(sys, "frozen", False) and executable == Path(sys.executable).resolve():
+    if (
+        getattr(sys, "frozen", False)
+        and executable.resolve() == Path(sys.executable).resolve()
+    ):
         raise ValueError(
             "Choose standalone Python, rather than the MoleditPy executable."
         )
