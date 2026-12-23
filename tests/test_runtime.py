@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -62,7 +63,43 @@ def test_frozen_build_requires_external_python(monkeypatch):
 
 def test_configured_python_path(monkeypatch):
     monkeypatch.setenv("MOLEDITPY_OPENBABEL_PYTHON", sys.executable)
-    assert runtime.python_executable() == str(Path(sys.executable).resolve())
+    assert runtime.python_executable() == str(Path(sys.executable).absolute())
+
+
+@pytest.mark.parametrize("source", ["running", "configured", "environment"])
+def test_virtual_environment_link_is_not_followed(monkeypatch, tmp_path, source):
+    # A venv on Linux and macOS holds a link to the system Python. Its packages
+    # are found only when the link itself is started.
+    system = tmp_path / "system-python"
+    system.write_text("")
+    link = tmp_path / "venv-python"
+    try:
+        link.symlink_to(system)
+    except OSError:
+        pytest.skip("Symbolic links are not permitted here")
+    monkeypatch.delenv("MOLEDITPY_OPENBABEL_PYTHON", raising=False)
+    configured = ""
+    if source == "running":
+        monkeypatch.setattr(sys, "executable", str(link))
+    elif source == "configured":
+        configured = str(link)
+    else:
+        monkeypatch.setenv("MOLEDITPY_OPENBABEL_PYTHON", str(link))
+    assert runtime.python_executable(configured) == str(link)
+
+
+def test_frozen_editor_is_rejected_through_a_link(monkeypatch, tmp_path):
+    editor = tmp_path / "MoleditPy"
+    editor.write_text("")
+    link = tmp_path / "python"
+    try:
+        link.symlink_to(editor)
+    except OSError:
+        pytest.skip("Symbolic links are not permitted here")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(editor))
+    with pytest.raises(ValueError, match="standalone Python"):
+        runtime.python_executable(str(link))
 
 
 def test_frozen_child_environment_is_sanitized(monkeypatch, tmp_path):
@@ -193,3 +230,76 @@ def test_worker_rejects_invalid_iteration_budget(engine_python):
     )
     assert result.returncode != 0
     assert "max_iterations" in result.stderr
+
+
+@pytest.fixture(scope="module")
+def any_engine_python():
+    """Open Babel 3.1 has the same GAFF and Ghemical gaps as 3.2."""
+    executable = os.environ.get("OPENBABEL_TEST_PYTHON", sys.executable)
+    check = subprocess.run(
+        [executable, "-c", "from openbabel import pybel; assert pybel.ob"],
+        capture_output=True,
+        text=True,
+    )
+    if check.returncode:
+        pytest.skip("Open Babel is not installed in engine Python")
+    return executable
+
+
+def run_engine(executable, smiles, method):
+    molecule = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    assert AllChem.EmbedMolecule(molecule, randomSeed=4) == 0
+    points = runtime.optimize(
+        Chem.MolToMolBlock(molecule),
+        molecule.GetNumAtoms(),
+        method,
+        max_iterations=200,
+        executable=executable,
+    )
+    return molecule, points
+
+
+@pytest.mark.parametrize(
+    "smiles, method, named",
+    [
+        ("C[Si](C)(C)C", "GAFF", "Si-C"),
+        ("C[Si](C)(C)C", "Ghemical", "Si-C"),
+        ("C[N+](=O)[O-]", "Ghemical", "O-N"),
+        ("CS(=O)(=O)Nc1ccccc1", "Ghemical", "S-N"),
+        ("c1ccsc1", "Ghemical", "S-C"),
+        ("OB(O)c1ccccc1", "GAFF", "B, C-B, O-B"),
+        ("[Zn+2].CC(=O)[O-]", "GAFF", "Zn"),
+    ],
+)
+def test_missing_parameters_are_refused(any_engine_python, smiles, method, named):
+    with pytest.raises(RuntimeError) as error:
+        run_engine(any_engine_python, smiles, method)
+    message = str(error.value)
+    assert message.startswith(f"{method} has no parameters for some bonds")
+    assert f"({named})" in message
+    assert "Traceback" not in message
+
+
+@pytest.mark.parametrize(
+    "smiles, method",
+    [
+        ("CCO", "GAFF"),
+        ("CCO", "Ghemical"),
+        ("CS(=O)(=O)Nc1ccccc1", "GAFF"),
+        ("C[N+](=O)[O-]", "GAFF"),
+        ("C[Si](C)(C)C", "UFF"),
+        ("C[Si](C)(C)C", "MMFF94"),
+        # GAFF lacks the aldehyde C-H here, but the stand-in length is right.
+        ("C=CC=O", "GAFF"),
+    ],
+)
+def test_usable_parameters_are_accepted(any_engine_python, smiles, method):
+    molecule, points = run_engine(any_engine_python, smiles, method)
+    table = Chem.GetPeriodicTable()
+    for bond in molecule.GetBonds():
+        ends = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        length = math.dist(points[ends[0]], points[ends[1]])
+        radii = sum(
+            table.GetRcovalent(molecule.GetAtomWithIdx(i).GetAtomicNum()) for i in ends
+        )
+        assert length > 0.75 * radii

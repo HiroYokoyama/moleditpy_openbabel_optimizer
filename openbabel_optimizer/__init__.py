@@ -4,7 +4,7 @@ from functools import partial
 from typing import Any
 
 PLUGIN_NAME = "Open Babel Optimizer"
-PLUGIN_VERSION = "1.0.1"
+PLUGIN_VERSION = "1.0.2"
 PLUGIN_LICENSE = "GPL-2.0-or-later"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
